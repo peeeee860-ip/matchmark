@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, toSportscodeXML, formatTime, exportFilename, validSession} from '../core.js';
+import {makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, toSportscodeXML, formatTime, chronologicalEvents, exportFilename, validSession} from '../core.js';
 
 test('24分のGoalはタップ時点を記録し、後のメモ操作に影響されない', () => {
  const s=makeSession('試合',1000); startTimer(s,1000);
@@ -50,4 +50,22 @@ test('既存のゼロ秒ポイントも書き出し時だけ1秒にし、タッ�
  const before=JSON.stringify(s);const xml=toSportscodeXML(s);
  assert.match(xml,/<start>64.561<\/start>\n<end>65.561<\/end>/);
  assert.equal(JSON.stringify(s),before);
+});
+
+test('Goalも前後30秒を選べて、タップ時刻を中心に正しく書き出す', () => {
+ const s=makeSession('',0);s.window='30-30';startTimer(s,0);
+ const e=addEvent(s,'goal',47125);assert.equal(e.time,47.125);assert.equal(e.before,30);assert.equal(e.after,30);
+ assert.match(toSportscodeXML(s),/<start>17.125<\/start>\n<end>77.125<\/end>/);
+ assert.ok(validSession(s));
+});
+test('前後30秒の開始が映像の先頭より前なら0秒に切り詰める', () => {
+ const s=makeSession('',0);s.window='30-30';startTimer(s,0);addEvent(s,'conceded',6000);
+ assert.match(toSportscodeXML(s),/<start>0.000<\/start>\n<end>36.000<\/end>/);
+});
+test('記録は4、6、9、18秒の順に表示・出力し、元の配列は変更しない', () => {
+ const s=makeSession('',0);startTimer(s,0);
+ for(const t of [18,4,9,6])addEvent(s,'other',t*1000);
+ assert.deepEqual(chronologicalEvents(s.events).map(e=>e.time),[4,6,9,18]);
+ assert.deepEqual(s.events.map(e=>e.time),[18,4,9,6]);
+ assert.deepEqual([...toSportscodeXML(s).matchAll(/<start>([^<]+)<\/start>/g)].map(m=>Number(m[1])),[4,6,9,18]);
 });
