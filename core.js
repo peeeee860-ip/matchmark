@@ -1,0 +1,70 @@
+export const TAGS = [
+  {id: 'goal', name: 'Goal', label: 'ゴール', color: '#ff782d', rgb: [65535, 30840, 11565], note: false},
+  {id: 'conceded', name: 'Conceded', label: '失点', color: '#ffb4a1', rgb: [65535, 46260, 41377], note: false},
+  {id: 'good', name: '良い', label: '良い', color: '#8bd8cc', rgb: [35723, 55512, 52428], note: true},
+  {id: 'bad', name: '悪い', label: '悪い', color: '#bdc0f4', rgb: [48573, 49344, 62708], note: true},
+  {id: 'other', name: 'その他', label: 'その他', color: '#dce2e6', rgb: [56540, 58082, 59110], note: true}
+];
+export const WINDOWS = [
+  {id: 'point', name: 'ポイント（タップした瞬間）', before: 0, after: 0},
+  {id: '5-5', name: '5秒前 〜 5秒後', before: 5, after: 5},
+  {id: '10-5', name: '10秒前 〜 5秒後', before: 10, after: 5},
+  {id: '10-10', name: '10秒前 〜 10秒後', before: 10, after: 10},
+  {id: '20-10', name: '20秒前 〜 10秒後', before: 20, after: 10},
+  {id: '30-10', name: '30秒前 〜 10秒後', before: 30, after: 10}
+];
+export function makeSession(name = '', now = Date.now()) {
+  return {id: crypto.randomUUID(), name, createdAt: now, elapsed: 0, startedAt: null, window: 'point', events: []};
+}
+export function elapsedSeconds(session, now = Date.now()) {
+  return Math.max(0, session.elapsed + (session.startedAt === null ? 0 : Math.max(0, now - session.startedAt) / 1000));
+}
+export function startTimer(session, now = Date.now()) {
+  if (session.startedAt === null) session.startedAt = now;
+}
+export function pauseTimer(session, now = Date.now()) {
+  session.elapsed = elapsedSeconds(session, now);
+  session.startedAt = null;
+}
+export function addEvent(session, tagId, now = Date.now()) {
+  if (session.startedAt === null || !TAGS.some(tag => tag.id === tagId)) return null;
+  const win = WINDOWS.find(w => w.id === session.window) ?? WINDOWS[0];
+  const event = {id: crypto.randomUUID(), tag: tagId, time: elapsedSeconds(session, now), before: win.before, after: win.after, note: ''};
+  session.events.push(event);
+  return event;
+}
+export function formatTime(seconds) {
+  const value = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+}
+export function escapeXML(text) {
+  return String(text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[c]));
+}
+export function toSportscodeXML(session) {
+  const events = session.events.filter(e => TAGS.some(t => t.id === e.tag));
+  const instances = events.map((event, i) => {
+    const tag = TAGS.find(t => t.id === event.tag);
+    const start = Math.max(0, event.time - event.before).toFixed(3);
+    const end = Math.max(0, event.time + event.after).toFixed(3);
+    const note = tag.note && event.note.trim() ? `\n<label><text>${escapeXML(event.note.trim())}</text></label>` : '';
+    return `<instance>\n<ID>${i + 1}</ID>\n<start>${start}</start>\n<end>${end}</end>\n<code>${escapeXML(tag.name)}</code>${note}\n</instance>`;
+  }).join('\n');
+  const rows = TAGS.filter(t => events.some(e => e.tag === t.id)).map(t => `<row>\n<code>${escapeXML(t.name)}</code>\n<R>${t.rgb[0]}</R>\n<G>${t.rgb[1]}</G>\n<B>${t.rgb[2]}</B>\n</row>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-16"?>\n<file>\n<ALL_INSTANCES>\n${instances}\n</ALL_INSTANCES>\n<ROWS>\n${rows}\n</ROWS>\n</file>\n`;
+}
+export function utf16Bytes(text) {
+  const bytes = new Uint8Array(2 + text.length * 2);
+  bytes[0] = 255; bytes[1] = 254;
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < text.length; i++) view.setUint16(2 + i * 2, text.charCodeAt(i), true);
+  return bytes;
+}
+export function exportFilename(session) {
+  const date = new Date(session.createdAt);
+  const day = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+  const name = (session.name.trim() || 'MatchMark').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 80);
+  return `${name}_${day}.xml`;
+}
+export function validSession(s) {
+  return s && typeof s.id === 'string' && typeof s.name === 'string' && Number.isFinite(s.createdAt) && Number.isFinite(s.elapsed) && s.elapsed >= 0 && (s.startedAt === null || Number.isFinite(s.startedAt)) && WINDOWS.some(w => w.id === s.window) && Array.isArray(s.events) && s.events.every(e => typeof e.id === 'string' && TAGS.some(t => t.id === e.tag) && Number.isFinite(e.time) && e.time >= 0 && Number.isFinite(e.before) && e.before >= 0 && Number.isFinite(e.after) && e.after >= 0 && typeof e.note === 'string');
+}
