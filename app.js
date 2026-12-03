@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, toSportscodeXML, exportFilename, validSession} from './core.js';
+import {TAGS, WINDOWS, makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, chronologicalEvents, toSportscodeXML, exportFilename, validSession} from './core.js';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';
@@ -71,14 +71,14 @@ function renderHistory() {
   $('undo-button').disabled = session.events.length === 0;
   for (const tag of TAGS) $('count-' + tag.id).textContent = session.events.filter(e => e.tag === tag.id).length;
   const fragment = document.createDocumentFragment();
-  for (const event of [...session.events].reverse()) {
+  for (const event of chronologicalEvents(session.events)) {
     const tag = TAGS.find(t => t.id === event.tag);
     const li = document.createElement('li'); li.className = 'event-row';
     const button = document.createElement('button'); button.className = 'event-button';
     button.dataset.event = event.id;
     button.setAttribute('aria-label', `${formatTime(event.time)} ${tag.name}を編集${event.note ? '、' + event.note : ''}`);
     const time = document.createElement('span'); time.className = 'event-time'; time.textContent = formatTime(event.time);
-    const details = document.createElement('span'); details.className = 'event-details';
+    const details = document.createElement('span'); details.className = 'event-details'; details.dataset.tag = tag.id;
     const name = document.createElement('span'); name.className = 'event-name'; name.textContent = tag.name;
     const note = document.createElement('span'); note.className = 'event-note'; note.textContent = event.note || windowSummary(event.before, event.after);
     const chevron = document.createElement('span'); chevron.className = 'event-chevron'; chevron.textContent = '›'; chevron.setAttribute('aria-hidden', 'true');

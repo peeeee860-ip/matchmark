@@ -1,6 +1,6 @@
 export const TAGS = [
   {id: 'goal', name: 'Goal', label: 'ゴール', color: '#ff782d', rgb: [65535, 30840, 11565], note: false},
-  {id: 'conceded', name: 'Conceded', label: '失点', color: '#ffb4a1', rgb: [65535, 46260, 41377], note: false},
+  {id: 'conceded', name: 'Conceded', label: '失点', color: '#4d9dff', rgb: [19789, 40349, 65535], note: false},
   {id: 'good', name: '良い', label: '良い', color: '#8bd8cc', rgb: [35723, 55512, 52428], note: true},
   {id: 'bad', name: '悪い', label: '悪い', color: '#bdc0f4', rgb: [48573, 49344, 62708], note: true},
   {id: 'other', name: 'その他', label: 'その他', color: '#dce2e6', rgb: [56540, 58082, 59110], note: true}
@@ -11,7 +11,8 @@ export const WINDOWS = [
   {id: '10-5', name: '10秒前 〜 5秒後', before: 10, after: 5},
   {id: '10-10', name: '10秒前 〜 10秒後', before: 10, after: 10},
   {id: '20-10', name: '20秒前 〜 10秒後', before: 20, after: 10},
-  {id: '30-10', name: '30秒前 〜 10秒後', before: 30, after: 10}
+  {id: '30-10', name: '30秒前 〜 10秒後', before: 30, after: 10},
+  {id: '30-30', name: '30秒前 〜 30秒後', before: 30, after: 30}
 ];
 export function makeSession(name = '', now = Date.now()) {
   return {id: crypto.randomUUID(), name, createdAt: now, elapsed: 0, startedAt: null, window: 'point', events: []};
@@ -40,8 +41,11 @@ export function formatTime(seconds) {
 export function escapeXML(text) {
   return String(text).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'}[c]));
 }
+export function chronologicalEvents(events) {
+  return [...events].sort((a, b) => a.time - b.time);
+}
 export function toSportscodeXML(session) {
-  const events = session.events.filter(e => TAGS.some(t => t.id === e.tag));
+  const events = chronologicalEvents(session.events).filter(e => TAGS.some(t => t.id === e.tag));
   const instances = events.map((event, i) => {
     const tag = TAGS.find(t => t.id === event.tag);
     const startSeconds = Math.max(0, event.time - event.before);
