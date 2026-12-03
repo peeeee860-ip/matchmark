@@ -6,7 +6,7 @@ export const TAGS = [
   {id: 'other', name: 'その他', label: 'その他', color: '#dce2e6', rgb: [56540, 58082, 59110], note: true}
 ];
 export const WINDOWS = [
-  {id: 'point', name: 'ポイント（タップした瞬間）', before: 0, after: 0},
+  {id: 'point', name: 'ポイント（タップ位置から1秒）', before: 0, after: 0},
   {id: '5-5', name: '5秒前 〜 5秒後', before: 5, after: 5},
   {id: '10-5', name: '10秒前 〜 5秒後', before: 10, after: 5},
   {id: '10-10', name: '10秒前 〜 10秒後', before: 10, after: 10},
@@ -44,20 +44,15 @@ export function toSportscodeXML(session) {
   const events = session.events.filter(e => TAGS.some(t => t.id === e.tag));
   const instances = events.map((event, i) => {
     const tag = TAGS.find(t => t.id === event.tag);
-    const start = Math.max(0, event.time - event.before).toFixed(3);
-    const end = Math.max(0, event.time + event.after).toFixed(3);
+    const startSeconds = Math.max(0, event.time - event.before);
+    const start = startSeconds.toFixed(3);
+    // Hudl needs a visible interval even when the operator selects a point.
+    const end = Math.max(startSeconds + 1, event.time + event.after).toFixed(3);
     const note = tag.note && event.note.trim() ? `\n<label><text>${escapeXML(event.note.trim())}</text></label>` : '';
     return `<instance>\n<ID>${i + 1}</ID>\n<start>${start}</start>\n<end>${end}</end>\n<code>${escapeXML(tag.name)}</code>${note}\n</instance>`;
   }).join('\n');
   const rows = TAGS.filter(t => events.some(e => e.tag === t.id)).map(t => `<row>\n<code>${escapeXML(t.name)}</code>\n<R>${t.rgb[0]}</R>\n<G>${t.rgb[1]}</G>\n<B>${t.rgb[2]}</B>\n</row>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-16"?>\n<file>\n<ALL_INSTANCES>\n${instances}\n</ALL_INSTANCES>\n<ROWS>\n${rows}\n</ROWS>\n</file>\n`;
-}
-export function utf16Bytes(text) {
-  const bytes = new Uint8Array(2 + text.length * 2);
-  bytes[0] = 255; bytes[1] = 254;
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < text.length; i++) view.setUint16(2 + i * 2, text.charCodeAt(i), true);
-  return bytes;
+  return `<file>\n<ALL_INSTANCES>\n${instances}\n</ALL_INSTANCES>\n<ROWS>\n${rows}\n</ROWS>\n</file>\n`;
 }
 export function exportFilename(session) {
   const date = new Date(session.createdAt);

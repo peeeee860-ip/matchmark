@@ -20,7 +20,7 @@ iPad・スマートフォン向けのライブタグ記録ツール。映像と�
 
 ## XML
 
-Sportscode XMLの `file / ALL_INSTANCES / instance` と `ROWS / row` に準拠する構造。時間は秒、IDは連番、メモは `label / text`、行色は16bit RGBです。提供された見本と同じUTF-16 LE（BOMあり）で出力します。ポイント指定では開始と終了が同一です。実際のHudlへの取り込みはアカウントの対応機能と実機で確認してください。提供された見本XMLや試合データはリポジトリに含めません。
+Sportscode XMLの `file / ALL_INSTANCES / instance` と `ROWS / row` に準拠する構造。時間は秒、IDは連番、メモは `label / text`、行色は16bit RGBです。Hudl.comの旧プレーヤーでも表示を確認したUTF-8（BOM・XML宣言なし）で出力します。ポイント指定はタップ位置から1秒の区間になります。元のタップ時刻は保持します。提供された見本XMLや試合データはリポジトリに含めません。
 
 ## ローカル起動・検証
 

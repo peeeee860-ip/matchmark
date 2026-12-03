@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, toSportscodeXML, utf16Bytes, exportFilename, validSession} from './core.js';
+import {TAGS, WINDOWS, makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, toSportscodeXML, exportFilename, validSession} from './core.js';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';
@@ -183,7 +183,7 @@ $('edit-form').addEventListener('submit', e => {
 $('delete-event').addEventListener('click', () => {removeEvent(editTarget); $('edit-dialog').close();});
 $('export-button').addEventListener('click', () => {
   if (!session.events.length) return;
-  const blob = new Blob([utf16Bytes(toSportscodeXML(session))], {type: 'application/xml'});
+  const blob = new Blob([toSportscodeXML(session)], {type: 'application/xml;charset=utf-8'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = exportFilename(session); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
