@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, chronologicalEvents, toSportscodeXML, exportFilename, validSession} from './core.js';
+import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, chronologicalEvents, toSportscodeXML, exportFilename, validSession} from './core.js';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';
@@ -13,6 +13,7 @@ try {
   storageAvailable = false;
 }
 if (!store) {const initial = makeSession(); store = {active: initial.id, sessions: [initial]};}
+store.sessions.forEach(migrateSession);
 let session = store.sessions.find(s => s.id === store.active);
 let noteTarget = null;
 let editTarget = null;
@@ -53,13 +54,22 @@ setOptions($('window-select')); setOptions($('edit-window'));
 function windowSummary(before, after) {return before === 0 && after === 0 ? 'ポイント' : `前${before}秒 / 後${after}秒`;}
 function renderClock() {
   const running = session.startedAt !== null;
-  $('clock').textContent = formatTime(elapsedSeconds(session));
+  $('clock').textContent = formatTime(matchSeconds(session));
+  $('video-clock').textContent = formatTime(elapsedSeconds(session));
+  const phases = {ready: 'キックオフ前', first: '前半', halftime: 'ハーフタイム', secondReady: '後半キックオフ前', second: '後半', finished: '試合終了'};
+  $('phase-label').textContent = phases[session.phase];
+  $('mode-select').value = session.recordingMode;
+  $('mode-select').disabled = running || session.elapsed > 0 || session.events.length > 0;
+  const actions = {ready: '前半開始', first: '前半終了', halftime: session.recordingMode === 'split' ? '後半録画開始' : '後半開始', secondReady: '後半開始', second: '試合終了', finished: '試合終了'};
+  $('phase-button').textContent = actions[session.phase];
+  $('phase-button').disabled = session.phase === 'finished' || (!running && !(session.phase === 'halftime' && session.recordingMode === 'split'));
+  $('timer-button').disabled = session.phase === 'halftime' && session.recordingMode === 'split';
   $('record-status').classList.toggle('running', running);
   $('record-status').lastChild.textContent = running ? '記録中' : (session.elapsed > 0 ? '一時停止中' : '開始前');
   $('timer-button').classList.toggle('is-running', running);
   $('timer-icon').textContent = running ? 'Ⅱ' : '▶';
-  $('timer-label').textContent = running ? '一時停止' : (session.elapsed > 0 ? '再開' : 'スタート');
-  $('clock-hint').textContent = running ? '録画が続く間は時計を動かしてください' : (session.elapsed > 0 ? '時計を停止しています' : 'カメラの録画開始に合わせてスタート');
+  $('timer-label').textContent = running ? '映像時計を停止' : (session.elapsed > 0 ? '映像時計を再開' : '録画開始');
+  $('clock-hint').textContent = session.phase === 'halftime' && session.recordingMode === 'split' ? '後半の撮影再開に合わせて「後半録画開始」' : (running ? 'カメラの録画中は映像時計も進めます' : 'カメラの録画開始・停止に合わせて操作');
   $('tag-hint').textContent = running ? 'タップした瞬間を記録' : '開始してタグを選択';
   document.querySelectorAll('[data-tag]').forEach(button => {button.disabled = !running;});
 }
@@ -77,10 +87,10 @@ function renderHistory() {
     const button = document.createElement('button'); button.className = 'event-button';
     button.dataset.event = event.id;
     button.setAttribute('aria-label', `${formatTime(event.time)} ${tag.name}を編集${event.note ? '、' + event.note : ''}`);
-    const time = document.createElement('span'); time.className = 'event-time'; time.textContent = formatTime(event.time);
+    const time = document.createElement('span'); time.className = 'event-time'; time.textContent = event.period ? `${event.period === 'first' ? '前半' : '後半'} ${formatTime(event.matchTime)}` : formatTime(event.time);
     const details = document.createElement('span'); details.className = 'event-details'; details.dataset.tag = tag.id;
     const name = document.createElement('span'); name.className = 'event-name'; name.textContent = tag.name;
-    const note = document.createElement('span'); note.className = 'event-note'; note.textContent = event.note || windowSummary(event.before, event.after);
+    const note = document.createElement('span'); note.className = 'event-note'; note.textContent = `${event.period ? '映像 ' + formatTime(event.time) + ' · ' : ''}${event.note || windowSummary(event.before, event.after)}`;
     const chevron = document.createElement('span'); chevron.className = 'event-chevron'; chevron.textContent = '›'; chevron.setAttribute('aria-hidden', 'true');
     details.append(name, note); button.append(time, details, chevron); li.append(button); fragment.append(li);
   }
@@ -104,6 +114,22 @@ $('timer-button').addEventListener('click', () => {
   else pauseTimer(session);
   save(); renderClock(); syncWakeLock();
 });
+$('mode-select').addEventListener('change', () => {
+  if (session.startedAt !== null || session.elapsed > 0 || session.events.length) return;
+  session.recordingMode = $('mode-select').value; save(); renderClock();
+});
+$('phase-button').addEventListener('click', () => {
+  const ending = ['first', 'second'].includes(session.phase);
+  if (ending) {
+    $('phase-confirm-title').textContent = session.phase === 'first' ? '前半を終了しますか？' : '試合を終了しますか？';
+    $('phase-confirm-hint').textContent = session.phase === 'first' && session.recordingMode === 'split' ? 'カメラの録画停止に合わせて終了してください。映像時計も止まります。' : '試合時計を止めます。映像時計は録画が続く間、進みます。';
+    $('phase-dialog').showModal();
+  } else changePhase();
+});
+function changePhase() {
+  if (advancePhase(session)) {save(); renderClock(); syncWakeLock();}
+}
+$('phase-confirm').addEventListener('click', () => {changePhase(); $('phase-dialog').close();});
 $('tag-grid').addEventListener('click', e => {
   const button = e.target.closest('[data-tag]');
   if (!button || button.disabled) return;
@@ -226,6 +252,7 @@ window.addEventListener('storage', e => {
   try {
     const updated = JSON.parse(e.newValue);
     if (!updated || !Array.isArray(updated.sessions) || !updated.sessions.length || !updated.sessions.every(validSession) || !updated.sessions.some(s => s.id === updated.active)) return;
+    updated.sessions.forEach(migrateSession);
     store = updated; session = store.sessions.find(s => s.id === store.active); undoOperation = null; closeNote();
     document.querySelectorAll('dialog[open]').forEach(d => d.close());
     render(); syncWakeLock(); toast('別のタブの記録を反映しました');

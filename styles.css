@@ -21,3 +21,16 @@ body{min-height:100dvh;background:radial-gradient(ellipse at 16% 0%,rgba(245,116
 .clock-panel,.history-panel,dialog{border-color:#2b2b30}
 .toast{box-shadow:0 8px 32px #0006}
 .page-footer .text-button{color:#f5f5f7}
+
+/* Match and recording clocks */
+.recording-mode{display:block;font-size:14px;color:var(--muted);margin:0 0 16px}
+.recording-mode select{margin-top:8px;font-size:14px}
+.recording-mode select:disabled{opacity:.7}
+.match-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.video-time{font-size:16px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.video-time span{color:#f5f5f7;margin-left:6px}
+.phase-button{background:#f57429;color:white;border-radius:12px;padding:12px 18px;min-height:48px;font-size:15px;font-weight:600}
+.phase-button:disabled{background:#29292e;color:#a0a0a8}
+.clock-bottom{flex-wrap:wrap}.timer-button{font-size:14px}
+.event-button{grid-template-columns:90px minmax(0,1fr) 17px}.event-time{font-size:14px}
+@media(max-width:760px){.clock-bottom{flex-direction:column;align-items:stretch}.clock-bottom p{max-width:none;font-size:12px}.timer-button{width:100%}.phase-button{font-size:14px;padding:12px}.match-controls{gap:8px}.video-time{font-size:14px}}
