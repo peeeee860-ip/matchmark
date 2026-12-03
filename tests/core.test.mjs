@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, toSportscodeXML, utf16Bytes, formatTime, exportFilename, validSession} from '../core.js';
+import {makeSession, elapsedSeconds, startTimer, pauseTimer, addEvent, toSportscodeXML, formatTime, exportFilename, validSession} from '../core.js';
 
 test('24分のGoalはタップ時点を記録し、後のメモ操作に影響されない', () => {
  const s=makeSession('試合',1000); startTimer(s,1000);
  const e=addEvent(s,'goal',1441000); assert.equal(e.time,1440);
- assert.match(toSportscodeXML(s),/<start>1440.000<\/start>\n<end>1440.000<\/end>/);
+ assert.match(toSportscodeXML(s),/<start>1440.000<\/start>\n<end>1441.000<\/end>/);
  assert.equal(formatTime(e.time),'24:00');
 });
 test('バックグラウンドと再読み込みを挟んでも実時間で進み、一時停止中は止まる', () => {
@@ -27,8 +27,10 @@ test('日本語とXML予約文字を保持し、GoalとConcededにはメモを�
  addEvent(s,'goal',2000).note='出さない';addEvent(s,'conceded',3000).note='出さない';
  const xml=toSportscodeXML(s);
  assert.match(xml,/背後 &amp; &lt;突破&gt; &quot;右&quot; 🟠/);assert.ok(!xml.includes('出さない'));
- const bytes=utf16Bytes(xml);assert.equal(bytes[0],255);assert.equal(bytes[1],254);
- assert.equal(new TextDecoder('utf-16le').decode(bytes),xml);
+ const bytes=new TextEncoder().encode(xml);
+ assert.equal(new TextDecoder('utf-8').decode(bytes),xml);
+ assert.ok(xml.startsWith('<file>'));assert.ok(!xml.includes('UTF-16'));
+ assert.equal(bytes[0],60);
 });
 test('取り消した場面は出力せず、IDは連番で行と色を出力する', () => {
  const s=makeSession('',0);startTimer(s,0);
@@ -41,4 +43,11 @@ test('保存データの検証と書き出しファイル名', () => {
  const s=makeSession('vs / A',new Date(2026,11,3).getTime());assert.ok(validSession(s));
  assert.equal(exportFilename(s),'vs _ A_2026-12-03.xml');
  assert.ok(!validSession({...s,elapsed:NaN}));assert.ok(!validSession({...s,events:[{}]}));
+});
+
+test('既存のゼロ秒ポイントも書き出し時だけ1秒にし、タップ時刻と記録内容は変更しない', () => {
+ const s=makeSession('',0);startTimer(s,0);const event=addEvent(s,'other',64561);event.note='切り替え';
+ const before=JSON.stringify(s);const xml=toSportscodeXML(s);
+ assert.match(xml,/<start>64.561<\/start>\n<end>65.561<\/end>/);
+ assert.equal(JSON.stringify(s),before);
 });
