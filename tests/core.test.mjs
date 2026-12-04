@@ -5,7 +5,7 @@ import {makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds,
 test('24分のGoalはタップ時点を記録し、後のメモ操作に影響されない', () => {
  const s=makeSession('試合',1000); startTimer(s,1000);
  const e=addEvent(s,'goal',1441000); assert.equal(e.time,1440);
- assert.match(toSportscodeXML(s),/<start>1440.000<\/start>\n<end>1441.000<\/end>/);
+ assert.match(toSportscodeXML(s),/<start>1435.000<\/start>\n<end>1450.000<\/end>/);
  assert.equal(formatTime(e.time),'24:00');
 });
 test('バックグラウンドと再読み込みを挟んでも実時間で進み、一時停止中は止まる', () => {
@@ -46,7 +46,7 @@ test('保存データの検証と書き出しファイル名', () => {
 });
 
 test('既存のゼロ秒ポイントも書き出し時だけ1秒にし、タップ時刻と記録内容は変更しない', () => {
- const s=makeSession('',0);startTimer(s,0);const event=addEvent(s,'other',64561);event.note='切り替え';
+ const s=makeSession('',0);s.window='point';startTimer(s,0);const event=addEvent(s,'other',64561);event.note='切り替え';
  const before=JSON.stringify(s);const xml=toSportscodeXML(s);
  assert.match(xml,/<start>64.561<\/start>\n<end>65.561<\/end>/);
  assert.equal(JSON.stringify(s),before);
@@ -63,7 +63,7 @@ test('前後30秒の開始が映像の先頭より前なら0秒に切り詰め�
  assert.match(toSportscodeXML(s),/<start>0.000<\/start>\n<end>36.000<\/end>/);
 });
 test('記録は4、6、9、18秒の順に表示・出力し、元の配列は変更しない', () => {
- const s=makeSession('',0);startTimer(s,0);
+ const s=makeSession('',0);s.window='point';startTimer(s,0);
  for(const t of [18,4,9,6])addEvent(s,'other',t*1000);
  assert.deepEqual(chronologicalEvents(s.events).map(e=>e.time),[4,6,9,18]);
  assert.deepEqual(s.events.map(e=>e.time),[18,4,9,6]);
@@ -78,7 +78,7 @@ test('タイプ1はハーフタイムを含む映像時間でXMLを出力し、�
  advancePhase(s,3605000);assert.equal(s.phase,'second');
  const e=addEvent(s,'goal',3665000);
  assert.equal(e.matchTime,60);assert.equal(e.time,3665);assert.equal(e.period,'second');
- assert.match(toSportscodeXML(s),/<start>3665.000<\/start>/);
+ assert.match(toSportscodeXML(s),/<start>3660.000<\/start>/);
  assert.ok(validSession(s));
 });
 test('タイプ2は録画停止中の時間を除き、後半録画開始からキックオフまでを残す', () => {
@@ -91,7 +91,7 @@ test('タイプ2は録画停止中の時間を除き、後半録画開始から�
  advancePhase(s,3610000);
  const e=addEvent(s,'conceded',3670000);
  assert.equal(e.matchTime,60);assert.equal(e.time,2775);
- assert.match(toSportscodeXML(s),/<start>2775.000<\/start>/);
+ assert.match(toSportscodeXML(s),/<start>2770.000<\/start>/);
  advancePhase(s,6300000);assert.equal(s.phase,'finished');
  const stopped=matchSeconds(s,6300000);assert.equal(matchSeconds(s,6400000),stopped);
  assert.equal(advancePhase(s,6400000),false);

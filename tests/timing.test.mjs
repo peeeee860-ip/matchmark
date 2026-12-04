@@ -1,0 +1,58 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {WINDOWS,makeSession,startTimer,pauseTimer,elapsedSeconds,matchSeconds,advancePhase,addEvent,addPastEvent,correctCameraTime,correctMatchTiming,chronologicalEvents,toSportscodeXML,recordRows,validSession,migrateSession,parseTime,formatPreciseTime} from '../core.js';
+const periods = (start,end=null,second=null,finish=null) => ({first:{start,end},second:{start:second,end:finish}});
+test('新しい幅は前5秒固定、後5/10/20/30/60秒だけで全てのXML区間が正しい', () => {
+ assert.deepEqual(WINDOWS.map(w=>[w.before,w.after]),[[5,5],[5,10],[5,20],[5,30],[5,60]]);
+ for (const w of WINDOWS) {const s=makeSession('',0);s.window=w.id;startTimer(s,0);addEvent(s,'goal',60000);assert.match(toSportscodeXML(s),new RegExp(`<start>55.000</start>\\n<end>${(60+w.after).toFixed(3)}</end>`));}
+});
+test('録画開始の誤差を直すと既存タグ・時計・前後半の開始が同時に移動し、試合時間は保つ', () => {
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,5000);const e=addEvent(s,'goal',65000);
+ const id=e.id;correctCameraTime(s,10,'all',100000);
+ assert.equal(s.id.length>0,true);assert.equal(s.events[0].id,id);assert.equal(s.events[0].time,75);assert.equal(s.events[0].matchTime,60);
+ assert.equal(s.periods.first.start,15);assert.equal(elapsedSeconds(s,105000),115);assert.equal(matchSeconds(s,105000),100);
+ assert.match(toSportscodeXML(s),/<start>70.000<\/start>\n<end>85.000<\/end>/);assert.ok(validSession(s));
+});
+test('試合開始を修正しても映像時間とXMLは動かさず、試合時間だけ再計算する', () => {
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,5000);addEvent(s,'good',65000);
+ const xml=toSportscodeXML(s);correctMatchTiming(s,periods(10),'first',100000);
+ assert.equal(s.events[0].matchTime,55);assert.equal(s.events[0].time,65);assert.equal(matchSeconds(s,110000),100);assert.equal(toSportscodeXML(s),xml);
+});
+test('過去の試合時間から追加したタグはカメラ開始差を加えてXML・記録用紙へ出し、間に並ぶ', () => {
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,15000);addEvent(s,'goal',75000);addEvent(s,'goal',135000);
+ const e=addPastEvent(s,{tag:'other',period:'first',matchTime:90,before:5,after:60,note:'追加 <背後> & 右'},180000);
+ assert.equal(e.time,105);assert.equal(e.matchTime,90);assert.deepEqual(chronologicalEvents(s.events).map(e=>e.time),[75,105,135]);
+ assert.match(toSportscodeXML(s),/<start>100.000<\/start>\n<end>165.000<\/end>\n<code>その他<\/code>/);
+ assert.match(toSportscodeXML(s),/追加 &lt;背後&gt; &amp; 右/);assert.equal(recordRows(s)[1].matchSeconds,'90.000');
+});
+test('タイプ2の後半だけ録画開始を補正しても前半のタグと結合位置は変わらない', () => {
+ const s=makeSession('',0);s.recordingMode='split';startTimer(s,0);advancePhase(s,5000);addEvent(s,'goal',65000);advancePhase(s,2705000);advancePhase(s,3600000);advancePhase(s,3610000);addEvent(s,'conceded',3670000);
+ correctCameraTime(s,-3,'second',3700000);
+ assert.equal(s.events[0].time,65);assert.equal(s.events[0].matchTime,60);assert.equal(s.secondRecording,2705);
+ assert.equal(s.periods.second.start,2712);assert.equal(s.events[1].time,2772);assert.equal(s.events[1].matchTime,60);
+ const e=addPastEvent(s,{tag:'other',period:'second',matchTime:30,before:5,after:20},3700000);assert.equal(e.time,2742);
+ assert.ok(validSession(JSON.parse(JSON.stringify(s))));
+});
+test('前半終了を誤って押しても前半中へ戻して同じ試合で続けられる', () => {
+ const s=makeSession('',0);s.recordingMode='split';startTimer(s,0);advancePhase(s,5000);addEvent(s,'goal',10000);advancePhase(s,15000);
+ correctMatchTiming(s,periods(5,15),'first',20000);assert.equal(s.phase,'first');assert.equal(s.periods.first.end,null);assert.equal(s.events.length,1);
+ startTimer(s,20000);assert.equal(matchSeconds(s,25000),15);assert.ok(addEvent(s,'good',25000));
+});
+test('修正後の開始より前にあるタグは残し、試合時間を負数にしない', () => {
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,5000);addEvent(s,'goal',10000);
+ correctMatchTiming(s,periods(15),'first',30000);assert.equal(s.events.length,1);assert.equal(s.events[0].time,10);assert.equal(s.events[0].period,undefined);assert.equal(recordRows(s)[0].period,'未記録');
+});
+test('不正な順序・負の映像時間・未来や範囲外への追加は元データを一切変更せず拒否する', () => {
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,5000);addEvent(s,'goal',65000);pauseTimer(s,100000);const before=JSON.stringify(s);
+ assert.throws(()=>correctCameraTime(s,-110,'all',100000));assert.equal(JSON.stringify(s),before);
+ assert.throws(()=>correctMatchTiming(s,periods(50,10),'halftime',100000));assert.equal(JSON.stringify(s),before);
+ assert.throws(()=>addPastEvent(s,{tag:'goal',period:'first',matchTime:200,before:5,after:10},100000));assert.equal(JSON.stringify(s),before);
+ assert.throws(()=>addPastEvent(s,{tag:'goal',period:'second',matchTime:1,before:5,after:10},100000));assert.equal(JSON.stringify(s),before);
+});
+test('旧記録の幅・映像時間を保存し、既知の試合時間から開始位置を復元する', () => {
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,5000);addEvent(s,'other',65000);pauseTimer(s,100000);s.events[0].before=30;s.events[0].after=30;s.window='30-30';delete s.periods;delete s.secondRecording;
+ const xml=toSportscodeXML(s);assert.ok(validSession(s));migrateSession(s);assert.equal(s.periods.first.start,5);assert.equal(s.window,'5-10');assert.equal(toSportscodeXML(s),xml);
+});
+test('ミリ秒を丸めた分秒の入力を正確に戻し、不正な秒数を受け付けない', () => {
+ assert.equal(formatPreciseTime(59.9996),'01:00.000');assert.equal(parseTime('01:04.561'),64.561);assert.equal(parseTime('10:60'),null);assert.equal(parseTime('-1:00'),null);assert.equal(parseTime('abc'),null);
+});
