@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, chronologicalEvents, toSportscodeXML, exportFilename, validSession} from './core.js';
+import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.3.0';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';
@@ -60,9 +60,14 @@ function renderClock() {
   $('phase-label').textContent = phases[session.phase];
   $('mode-select').value = session.recordingMode;
   $('mode-select').disabled = running || session.elapsed > 0 || session.events.length > 0;
-  const actions = {ready: '前半開始', first: '前半終了', halftime: session.recordingMode === 'split' ? '後半録画開始' : '後半開始', secondReady: '後半開始', second: '試合終了', finished: '試合終了'};
-  $('phase-button').textContent = actions[session.phase];
-  $('phase-button').disabled = session.phase === 'finished' || (!running && !(session.phase === 'halftime' && session.recordingMode === 'split'));
+  $('first-half-button').disabled = !running || session.phase !== 'ready';
+  $('second-half-button').disabled = !running || !['halftime', 'secondReady'].includes(session.phase) || (session.recordingMode === 'split' && session.phase === 'halftime');
+  $('first-half-button').classList.toggle('current-half', session.phase === 'first');
+  $('second-half-button').classList.toggle('current-half', session.phase === 'second');
+  const recordingSecond = session.phase === 'halftime' && session.recordingMode === 'split';
+  $('phase-button').hidden = !['first', 'second'].includes(session.phase) && !recordingSecond;
+  $('phase-button').textContent = recordingSecond ? '後半録画開始' : (session.phase === 'first' ? '前半終了' : '試合終了');
+  $('phase-button').disabled = !running && !recordingSecond;
   $('timer-button').disabled = session.phase === 'halftime' && session.recordingMode === 'split';
   $('record-status').classList.toggle('running', running);
   $('record-status').lastChild.textContent = running ? '記録中' : (session.elapsed > 0 ? '一時停止中' : '開始前');
@@ -78,6 +83,7 @@ function renderHistory() {
   $('history-empty').hidden = session.events.length > 0;
   $('event-list').hidden = session.events.length === 0;
   $('export-button').disabled = session.events.length === 0;
+  $('record-sheet-button').disabled = session.events.length === 0;
   $('undo-button').disabled = session.events.length === 0;
   for (const tag of TAGS) $('count-' + tag.id).textContent = session.events.filter(e => e.tag === tag.id).length;
   const fragment = document.createDocumentFragment();
@@ -118,6 +124,8 @@ $('mode-select').addEventListener('change', () => {
   if (session.startedAt !== null || session.elapsed > 0 || session.events.length) return;
   session.recordingMode = $('mode-select').value; save(); renderClock();
 });
+$('first-half-button').addEventListener('click', changePhase);
+$('second-half-button').addEventListener('click', changePhase);
 $('phase-button').addEventListener('click', () => {
   const ending = ['first', 'second'].includes(session.phase);
   if (ending) {
@@ -215,6 +223,21 @@ $('export-button').addEventListener('click', () => {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   toast(`${session.events.length}件のXMLを書き出しました`);
 });
+$('record-sheet-button').addEventListener('click', () => {
+  $('sheet-match-name').textContent = session.name.trim() || '無題の試合';
+  $('sheet-meta').textContent = `${new Intl.DateTimeFormat('ja-JP', {year:'numeric',month:'long',day:'numeric'}).format(session.createdAt)} · ${session.events.length}件 · ${session.recordingMode === 'split' ? 'タイプ2（前後半を結合）' : 'タイプ1（連続録画）'}`;
+  const rows = recordRows(session);
+  $('sheet-body').replaceChildren(...rows.map((row, index) => {
+    const tr = document.createElement('tr');
+    for (const value of [index + 1, `${row.cameraTime}\n${row.cameraSeconds}秒`, row.period, `${row.matchTime}\n${row.matchSeconds === '—' ? '—' : row.matchSeconds + '秒'}`, row.tag === row.label ? row.tag : `${row.tag}（${row.label}）`, row.note || '—', row.window]) {
+      const td = document.createElement('td'); td.dataset.label = ['No.', 'カメラ時間', '前後半', '試合時間', 'タグ', 'メモ', 'シーケンス幅'][tr.children.length]; td.textContent = value; tr.append(td);
+    }
+    return tr;
+  }));
+  $('sheet-warning').hidden = !rows.some(r => r.period === '未記録');
+  $('sheet-dialog').showModal();
+});
+$('sheet-print-button').addEventListener('click', () => window.print());
 $('help-button').addEventListener('click', () => $('help-dialog').showModal());
 $('new-match-button').addEventListener('click', () => {$('new-name').value = ''; $('new-dialog').showModal();});
 $('new-form').addEventListener('submit', e => {

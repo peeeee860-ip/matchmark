@@ -93,6 +93,21 @@ export function toSportscodeXML(session) {
   const rows = TAGS.filter(t => events.some(e => e.tag === t.id)).map(t => `<row>\n<code>${escapeXML(t.name)}</code>\n<R>${t.rgb[0]}</R>\n<G>${t.rgb[1]}</G>\n<B>${t.rgb[2]}</B>\n</row>`).join('\n');
   return `<file>\n<ALL_INSTANCES>\n${instances}\n</ALL_INSTANCES>\n<ROWS>\n${rows}\n</ROWS>\n</file>\n`;
 }
+export function recordRows(session) {
+  return chronologicalEvents(session.events).map(event => {
+    const tag = TAGS.find(t => t.id === event.tag);
+    const hasMatchTime = ['first', 'second'].includes(event.period) && Number.isFinite(event.matchTime);
+    return {
+      cameraSeconds: event.time.toFixed(3), cameraTime: formatTime(event.time),
+      period: hasMatchTime ? (event.period === 'first' ? '前半' : '後半') : '未記録',
+      matchSeconds: hasMatchTime ? event.matchTime.toFixed(3) : '—',
+      matchTime: hasMatchTime ? formatTime(event.matchTime) : '—',
+      tag: tag ? tag.name : event.tag, label: tag ? tag.label : '',
+      note: tag?.note ? event.note : '',
+      window: event.before === 0 && event.after === 0 ? 'ポイント' : `前${event.before}秒 / 後${event.after}秒`
+    };
+  });
+}
 export function exportFilename(session) {
   const date = new Date(session.createdAt);
   const day = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
