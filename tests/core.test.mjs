@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, toSportscodeXML, formatTime, chronologicalEvents, exportFilename, validSession} from '../core.js';
+import {makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, toSportscodeXML, formatTime, chronologicalEvents, recordRows, exportFilename, validSession} from '../core.js';
 
 test('24分のGoalはタップ時点を記録し、後のメモ操作に影響されない', () => {
  const s=makeSession('試合',1000); startTimer(s,1000);
@@ -108,4 +108,20 @@ test('旧データを移行してもタグ・映像時間を変更せず、不�
  const xml=toSportscodeXML(s);assert.ok(validSession(s));migrateSession(s);
  assert.equal(toSportscodeXML(s),xml);assert.equal(elapsedSeconds(s),10);assert.equal(s.phase,'ready');
  assert.ok(!validSession({...s,matchAnchor:-1}));assert.ok(!validSession({...s,phase:'unknown'}));
+});
+
+test('記録用紙は映像秒数と前後半ごとの試合秒数を分け、メモと幅を保持する', () => {
+ const s=makeSession('確認',0);startTimer(s,0);advancePhase(s,5000);s.window='30-30';
+ addEvent(s,'good',65000).note='背後 <突破> & 右';advancePhase(s,2705000);advancePhase(s,3605000);addEvent(s,'conceded',3665000);
+ const original=JSON.stringify(s);const xml=toSportscodeXML(s);const rows=recordRows(s);
+ assert.equal(rows[0].cameraSeconds,'65.000');assert.equal(rows[0].matchSeconds,'60.000');
+ assert.equal(rows[0].period,'前半');assert.equal(rows[0].note,'背後 <突破> & 右');assert.equal(rows[0].window,'前30秒 / 後30秒');
+ assert.equal(rows[1].period,'後半');assert.equal(rows[1].cameraSeconds,'3665.000');assert.equal(rows[1].matchSeconds,'60.000');
+ assert.equal(rows[1].tag,'Conceded');assert.equal(rows[1].label,'失点');
+ assert.equal(JSON.stringify(s),original);assert.equal(toSportscodeXML(s),xml);assert.ok(!xml.includes('<period>'));assert.ok(!xml.includes('<matchTime>'));
+});
+test('試合時間のない過去の記録を推測せず未記録とし、カメラ時間順に用紙へ並べる', () => {
+ const s=makeSession('',0);startTimer(s,0);addEvent(s,'goal',9000);addEvent(s,'other',4000);
+ const rows=recordRows(s);assert.deepEqual(rows.map(r=>r.cameraSeconds),['4.000','9.000']);
+ assert.equal(rows[0].period,'未記録');assert.equal(rows[0].matchTime,'—');assert.equal(rows[0].matchSeconds,'—');
 });
