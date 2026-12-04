@@ -1,5 +1,5 @@
-const CACHE = 'matchmark-v1.3.0';
-const FILES = ['./', './index.html', './styles.css?v=1.3.0', './app.js?v=1.3.0', './core.js?v=1.3.0', './icon.svg', './manifest.webmanifest'];
+const CACHE = 'matchmark-v1.4.0';
+const FILES = ['./', './index.html', './styles.css?v=1.4.0', './app.js?v=1.4.0', './core.js?v=1.4.0', './icon.svg', './manifest.webmanifest'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)));
 });

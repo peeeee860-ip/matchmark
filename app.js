@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.3.0';
+import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, addPastEvent, correctCameraTime, correctMatchTiming, formatPreciseTime, parseTime, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.4.0';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';
@@ -20,6 +20,7 @@ let editTarget = null;
 let toastTimer;
 let wakeLock;
 let undoOperation = null;
+let cameraSnapshot = 0;
 
 function save() {
   try {
@@ -50,7 +51,8 @@ function setOptions(select) {
     const option = document.createElement('option'); option.value = w.id; option.textContent = w.name; return option;
   }));
 }
-setOptions($('window-select')); setOptions($('edit-window'));
+setOptions($('window-select')); setOptions($('edit-window')); setOptions($('past-window'));
+$('past-tag').replaceChildren(...TAGS.map(t => {const o = document.createElement('option');o.value=t.id;o.textContent=t.name === t.label ? t.name : `${t.name}（${t.label}）`;return o;}));
 function windowSummary(before, after) {return before === 0 && after === 0 ? 'ポイント' : `前${before}秒 / 後${after}秒`;}
 function renderClock() {
   const running = session.startedAt !== null;
@@ -87,18 +89,27 @@ function renderHistory() {
   $('undo-button').disabled = session.events.length === 0;
   for (const tag of TAGS) $('count-' + tag.id).textContent = session.events.filter(e => e.tag === tag.id).length;
   const fragment = document.createDocumentFragment();
-  for (const event of chronologicalEvents(session.events)) {
+  const ordered = chronologicalEvents(session.events);
+  for (const [index, event] of ordered.entries()) {
     const tag = TAGS.find(t => t.id === event.tag);
     const li = document.createElement('li'); li.className = 'event-row';
     const button = document.createElement('button'); button.className = 'event-button';
     button.dataset.event = event.id;
     button.setAttribute('aria-label', `${formatTime(event.time)} ${tag.name}を編集${event.note ? '、' + event.note : ''}`);
-    const time = document.createElement('span'); time.className = 'event-time'; time.textContent = event.period ? `${event.period === 'first' ? '前半' : '後半'} ${formatTime(event.matchTime)}` : formatTime(event.time);
+    const time = document.createElement('span'); time.className = 'event-time'; time.textContent = event.period ? `${event.period === 'first' ? '前半' : '後半'} ${Math.floor(event.matchTime / 60)}分${String(Math.floor(event.matchTime % 60)).padStart(2,'0')}秒` : `映像 ${formatTime(event.time)}`;
     const details = document.createElement('span'); details.className = 'event-details'; details.dataset.tag = tag.id;
     const name = document.createElement('span'); name.className = 'event-name'; name.textContent = tag.name;
     const note = document.createElement('span'); note.className = 'event-note'; note.textContent = `${event.period ? '映像 ' + formatTime(event.time) + ' · ' : ''}${event.note || windowSummary(event.before, event.after)}`;
     const chevron = document.createElement('span'); chevron.className = 'event-chevron'; chevron.textContent = '›'; chevron.setAttribute('aria-hidden', 'true');
     details.append(name, note); button.append(time, details, chevron); li.append(button); fragment.append(li);
+    const next = ordered[index + 1];
+    if (next?.period && Number.isFinite(next.matchTime)) {
+      const matchTime = next.period === event.period ? (event.matchTime + next.matchTime) / 2 : Math.max(0, next.matchTime - 5);
+      const gap = document.createElement('li'); gap.className = 'event-gap';
+      const add = document.createElement('button'); add.className = 'gap-button'; add.dataset.pastPeriod = next.period; add.dataset.pastTime = matchTime;
+      add.textContent = `＋ ${next.period === 'first' ? '前半' : '後半'} ${Math.floor(matchTime/60)}分${String(Math.floor(matchTime%60)).padStart(2,'0')}秒に追加`;
+      gap.append(add);fragment.append(gap);
+    }
   }
   $('event-list').replaceChildren(fragment);
 }
@@ -192,6 +203,8 @@ $('settings-form').addEventListener('submit', e => {
   save(); render(); $('settings-dialog').close();
 });
 $('event-list').addEventListener('click', e => {
+  const gap = e.target.closest('[data-past-period]');
+  if (gap) {openPast(gap.dataset.pastPeriod, Number(gap.dataset.pastTime)); return;}
   const button = e.target.closest('[data-event]');
   if (!button) return;
   const event = session.events.find(e => e.id === button.dataset.event);
@@ -199,10 +212,13 @@ $('event-list').addEventListener('click', e => {
   editTarget = event.id;
   const tag = TAGS.find(t => t.id === event.tag);
   $('edit-title').textContent = tag.name;
-  $('edit-time').textContent = formatTime(event.time);
+  $('edit-time').textContent = event.period ? `${event.period === 'first' ? '前半' : '後半'} ${formatTime(event.matchTime)} · 映像 ${formatTime(event.time)}` : `映像 ${formatTime(event.time)}`;
   $('edit-note-field').hidden = !tag.note;
   $('edit-note').value = event.note;
-  $('edit-window').value = WINDOWS.find(w => w.before === event.before && w.after === event.after)?.id || 'point';
+  setOptions($('edit-window'));
+  const existingWindow = WINDOWS.find(w => w.before === event.before && w.after === event.after);
+  if (!existingWindow) {const option=document.createElement('option');option.value='keep';option.textContent=`現在の幅を保持（${windowSummary(event.before,event.after)}）`;$('edit-window').prepend(option);}
+  $('edit-window').value = existingWindow?.id || 'keep';
   $('edit-dialog').showModal();
 });
 $('edit-form').addEventListener('submit', e => {
@@ -210,9 +226,68 @@ $('edit-form').addEventListener('submit', e => {
   const tag = TAGS.find(t => t.id === event.tag);
   event.note = tag.note ? $('edit-note').value : '';
   const win = WINDOWS.find(w => w.id === $('edit-window').value);
-  event.before = win.before; event.after = win.after;
+  if (win) {event.before = win.before; event.after = win.after;}
   if (noteTarget === event.id) $('quick-note-input').value = event.note;
   save(); renderHistory(); $('edit-dialog').close(); toast('保存しました');
+});
+$('clock-settings-button').addEventListener('click', () => {
+  cameraSnapshot = elapsedSeconds(session);
+  $('camera-time-input').value = formatPreciseTime(cameraSnapshot);
+  $('camera-scope').value = 'all';
+  $('camera-second-option').disabled = session.periods.second.start == null && session.secondRecording == null;
+  $('timing-phase').value = session.phase;
+  for (const period of ['first','second']) for (const edge of ['start','end']) {
+    const value = session.periods[period][edge];
+    $(`timing-${period}-${edge}`).value = value == null ? '' : formatPreciseTime(value);
+  }
+  $('camera-error').textContent = ''; $('timing-error').textContent = '';
+  $('clock-dialog').showModal();
+});
+$('camera-form').addEventListener('submit', e => {
+  e.preventDefault();
+  try {
+    const time = parseTime($('camera-time-input').value);
+    if (time == null) throw new Error('カメラ時間は「分:秒」で入力してください');
+    correctCameraTime(session,time-cameraSnapshot,$('camera-scope').value);
+    undoOperation=null;closeNote();save();render();$('clock-dialog').close();toast('カメラ時間と記録の位置を修正しました');
+  } catch(error) {$('camera-error').textContent=error.message;}
+});
+$('timing-form').addEventListener('submit', e => {
+  e.preventDefault();
+  try {
+    const periods={first:{},second:{}};
+    for (const period of ['first','second']) for (const edge of ['start','end']) {
+      const value=$(`timing-${period}-${edge}`).value.trim(); const time=value ? parseTime(value) : null;
+      if (value && time == null) throw new Error('開始・終了位置は「分:秒」で入力してください');
+      periods[period][edge]=time;
+    }
+    correctMatchTiming(session,periods,$('timing-phase').value);
+    undoOperation=null;closeNote();save();render();syncWakeLock();$('clock-dialog').close();toast('試合時間を修正しました');
+  } catch(error) {$('timing-error').textContent=error.message;}
+});
+function openPast(period = ['first','second'].includes(session.phase) ? session.phase : (session.periods.second.start != null ? 'second' : 'first'), seconds = null) {
+  $('past-period').value=period;
+  const value=seconds ?? (period === session.phase ? matchSeconds(session) : 0);
+  $('past-minutes').value=Math.floor(value/60); $('past-seconds').value=(value%60).toFixed(3).replace(/\.?0+$/,'') || '0';
+  $('past-tag').value='other'; $('past-note').value=''; $('past-window').value=session.window;
+  $('past-error').textContent='';syncPastPreview();$('past-dialog').showModal();
+}
+$('past-button').addEventListener('click', () => openPast());
+function pastSeconds() {return Number($('past-minutes').value)*60 + Number($('past-seconds').value);}
+function syncPastPreview() {
+  const start=session.periods[$('past-period').value]?.start;
+  const value=pastSeconds();
+  $('past-camera').textContent=start == null ? '前後半の開始位置を先に設定してください' : `カメラ時間 ${formatPreciseTime(start+value)}`;
+  $('past-note-field').hidden=!TAGS.find(t=>t.id===$('past-tag').value)?.note;
+}
+for (const id of ['past-period','past-minutes','past-seconds','past-tag']) $(id).addEventListener('input',syncPastPreview);
+$('past-form').addEventListener('submit', e => {
+  e.preventDefault();
+  try {
+    const win=WINDOWS.find(w=>w.id===$('past-window').value);
+    const event=addPastEvent(session,{tag:$('past-tag').value,period:$('past-period').value,matchTime:pastSeconds(),before:win.before,after:win.after,note:$('past-note').value});
+    undoOperation=null;save();renderHistory();$('past-dialog').close();toast(`${event.period==='first'?'前半':'後半'} ${formatTime(event.matchTime)} に追加しました`);
+  } catch(error) {$('past-error').textContent=error.message;}
 });
 $('delete-event').addEventListener('click', () => {removeEvent(editTarget); $('edit-dialog').close();});
 $('export-button').addEventListener('click', () => {

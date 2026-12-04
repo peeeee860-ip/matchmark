@@ -5,23 +5,32 @@ export const TAGS = [
   {id: 'bad', name: '悪い', label: '悪い', color: '#bdc0f4', rgb: [48573, 49344, 62708], note: true},
   {id: 'other', name: 'その他', label: 'その他', color: '#dce2e6', rgb: [56540, 58082, 59110], note: true}
 ];
-export const WINDOWS = [
-  {id: 'point', name: 'ポイント（タップ位置から1秒）', before: 0, after: 0},
-  {id: '5-5', name: '5秒前 〜 5秒後', before: 5, after: 5},
-  {id: '10-5', name: '10秒前 〜 5秒後', before: 10, after: 5},
-  {id: '10-10', name: '10秒前 〜 10秒後', before: 10, after: 10},
-  {id: '20-10', name: '20秒前 〜 10秒後', before: 20, after: 10},
-  {id: '30-10', name: '30秒前 〜 10秒後', before: 30, after: 10},
-  {id: '30-30', name: '30秒前 〜 30秒後', before: 30, after: 30}
+export const WINDOWS = [5, 10, 20, 30, 60].map(after => ({id: `5-${after}`, name: `5秒前 〜 ${after === 60 ? '1分' : after + '秒'}後`, before: 5, after}));
+const LEGACY_WINDOWS = [
+  {id:'point', before:0, after:0}, {id:'10-5',before:10,after:5}, {id:'10-10',before:10,after:10},
+  {id:'20-10',before:20,after:10}, {id:'30-10',before:30,after:10}, {id:'30-30',before:30,after:30}
 ];
+const ALL_WINDOWS = [...WINDOWS, ...LEGACY_WINDOWS];
 export function makeSession(name = '', now = Date.now()) {
-  return {id: crypto.randomUUID(), name, createdAt: now, elapsed: 0, startedAt: null, window: 'point', events: [], recordingMode: 'continuous', phase: 'ready', matchElapsed: 0, matchAnchor: null};
+  return {id: crypto.randomUUID(), name, createdAt: now, elapsed: 0, startedAt: null, window: '5-10', events: [], recordingMode: 'continuous', phase: 'ready', matchElapsed: 0, matchAnchor: null, periods: {first: {start:null,end:null}, second: {start:null,end:null}}, secondRecording: null};
 }
 export function migrateSession(session) {
   session.recordingMode ??= 'continuous';
   session.phase ??= 'ready';
   session.matchElapsed ??= 0;
   session.matchAnchor ??= null;
+  if (!session.periods) {
+    session.periods = {first:{start:null,end:null}, second:{start:null,end:null}};
+    for (const period of ['first','second']) {
+      const e = session.events.find(e => e.period === period && Number.isFinite(e.matchTime));
+      if (e) session.periods[period].start = e.time - e.matchTime;
+    }
+    if (['first','second'].includes(session.phase) && session.matchAnchor != null) session.periods[session.phase].start = session.matchAnchor - session.matchElapsed;
+    const ended = session.phase === 'halftime' ? 'first' : session.phase === 'finished' ? 'second' : null;
+    if (ended && session.periods[ended].start != null) session.periods[ended].end = session.periods[ended].start + session.matchElapsed;
+  }
+  session.secondRecording ??= null;
+  if (!WINDOWS.some(w => w.id === session.window)) session.window = '5-10';
   return session;
 }
 export function matchSeconds(session, now = Date.now()) {
@@ -30,6 +39,7 @@ export function matchSeconds(session, now = Date.now()) {
 export function advancePhase(session, now = Date.now()) {
   migrateSession(session);
   if (session.phase === 'halftime' && session.recordingMode === 'split') {
+    session.secondRecording = elapsedSeconds(session, now);
     startTimer(session, now);
     session.phase = 'secondReady';
     session.matchElapsed = 0;
@@ -40,12 +50,16 @@ export function advancePhase(session, now = Date.now()) {
     session.phase = session.phase === 'ready' ? 'first' : 'second';
     session.matchElapsed = 0;
     session.matchAnchor = elapsedSeconds(session, now);
+    session.periods[session.phase] = {start:session.matchAnchor,end:null};
+    if (session.phase === 'first') {session.periods.second = {start:null,end:null}; session.secondRecording = null;}
   } else if (['first', 'second'].includes(session.phase)) {
+    session.periods[session.phase].end = elapsedSeconds(session, now);
     session.matchElapsed = matchSeconds(session, now);
     session.matchAnchor = null;
     session.phase = session.phase === 'first' ? 'halftime' : 'finished';
     if (session.recordingMode === 'split' && session.phase === 'halftime') pauseTimer(session, now);
   } else return false;
+  refreshEventTimes(session);
   return true;
 }
 export function elapsedSeconds(session, now = Date.now()) {
@@ -60,7 +74,7 @@ export function pauseTimer(session, now = Date.now()) {
 }
 export function addEvent(session, tagId, now = Date.now()) {
   if (session.startedAt === null || !TAGS.some(tag => tag.id === tagId)) return null;
-  const win = WINDOWS.find(w => w.id === session.window) ?? WINDOWS[0];
+  const win = ALL_WINDOWS.find(w => w.id === session.window) ?? WINDOWS[0];
   const event = {id: crypto.randomUUID(), tag: tagId, time: elapsedSeconds(session, now), before: win.before, after: win.after, note: ''};
   if (['first', 'second'].includes(session.phase)) {
     event.period = session.phase;
@@ -68,6 +82,85 @@ export function addEvent(session, tagId, now = Date.now()) {
   }
   session.events.push(event);
   return event;
+}
+export function formatPreciseTime(seconds) {
+  const ms = Math.round(Math.max(0, seconds) * 1000);
+  return `${String(Math.floor(ms / 60000)).padStart(2,'0')}:${String(Math.floor(ms / 1000) % 60).padStart(2,'0')}.${String(ms % 1000).padStart(3,'0')}`;
+}
+export function parseTime(value) {
+  const match = String(value).trim().match(/^(\d{1,5}):([0-5]\d)(?:\.(\d{1,3}))?$/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) + Number('0.' + (match[3] || '0')) : null;
+}
+export function refreshEventTimes(session) {
+  for (const event of session.events) {
+    let period = null;
+    const preferred = session.periods?.[event.period];
+    if (preferred?.start != null && event.time >= preferred.start && (preferred.end == null || event.time <= preferred.end)) period = event.period;
+    for (const p of ['first','second']) {
+      const range = session.periods?.[p];
+      if (!period && range?.start != null && event.time >= range.start && (range.end == null || event.time <= range.end)) period = p;
+    }
+    if (period) {event.period = period; event.matchTime = event.time - session.periods[period].start;}
+    else {delete event.period; delete event.matchTime;}
+  }
+}
+export function correctCameraTime(session, delta, scope = 'all', now = Date.now()) {
+  if (!Number.isFinite(delta) || !['all','second'].includes(scope)) throw new Error('カメラ時間を確認してください');
+  const next = structuredClone(session); migrateSession(next);
+  const boundary = scope === 'second' ? (next.secondRecording ?? next.periods.second.start) : 0;
+  if (boundary == null) throw new Error('後半の録画開始がまだ記録されていません');
+  if (scope === 'second' && !['secondReady','second','finished'].includes(next.phase)) throw new Error('後半の録画開始後に修正してください');
+  const current = elapsedSeconds(next,now) + delta;
+  if (current < 0 || next.events.some(e => e.time >= boundary && e.time + delta < 0)) throw new Error('カメラ時間が0秒より前になります');
+  for (const event of next.events) if (scope === 'all' || (event.time >= boundary && event.period !== 'first')) event.time += delta;
+  for (const period of ['first','second']) if (scope === 'all' || period === 'second') {
+    for (const key of ['start','end']) if (next.periods[period][key] != null) next.periods[period][key] += delta;
+  }
+  if (scope === 'all' && next.secondRecording != null) next.secondRecording += delta;
+  for (const range of Object.values(next.periods)) if (Object.values(range).some(v => v != null && v < 0)) throw new Error('開始位置が0秒より前になります');
+  if (scope === 'second' && ((next.periods.second.start != null && next.periods.second.start < boundary) || next.events.some(e => e.period === 'second' && e.time < boundary))) throw new Error('後半の録画開始が前半終了より前になります');
+  if (next.matchAnchor != null) next.matchAnchor += delta;
+  next.elapsed = current; next.startedAt = session.startedAt == null ? null : now;
+  refreshEventTimes(next); Object.assign(session,next);
+}
+export function correctMatchTiming(session, periods, phase, now = Date.now()) {
+  const next = structuredClone(session); migrateSession(next);
+  const phases = ['ready','first','halftime','secondReady','second','finished'];
+  if (!phases.includes(phase)) throw new Error('試合の状態を選んでください');
+  next.periods = structuredClone(periods);
+  for (const period of ['first','second']) {
+    const range = next.periods[period];
+    if (!range || ['start','end'].some(k => range[k] !== null && (!Number.isFinite(range[k]) || range[k] < 0))) throw new Error('開始・終了位置を 分:秒 で入力してください');
+  }
+  if (phase === 'ready') {next.periods = {first:{start:null,end:null},second:{start:null,end:null}};next.secondRecording=null;}
+  if (phase === 'first') {next.periods.first.end=null;next.periods.second={start:null,end:null};next.secondRecording=null;}
+  if (['halftime','secondReady'].includes(phase)) next.periods.second = {start:null,end:null};
+  if (phase === 'second') next.periods.second.end = null;
+  if (phase !== 'ready' && next.periods.first.start == null) throw new Error('前半の開始位置を入力してください');
+  if (['halftime','secondReady','second','finished'].includes(phase) && next.periods.first.end == null) throw new Error('前半の終了位置を入力してください');
+  if (['second','finished'].includes(phase) && next.periods.second.start == null) throw new Error('後半の開始位置を入力してください');
+  if (phase === 'finished' && next.periods.second.end == null) throw new Error('後半の終了位置を入力してください');
+  const first = next.periods.first, second = next.periods.second;
+  if ((first.end != null && first.end < first.start) || (second.end != null && second.end < second.start) || (first.end != null && second.start != null && second.start < first.end)) throw new Error('前後半の開始・終了の順序を確認してください');
+  const current = elapsedSeconds(next,now);
+  if ([first.start,first.end,second.start,second.end].some(t => t != null && t > current + 0.001)) throw new Error('現在のカメラ時間より後の位置は指定できません');
+  next.phase = phase;
+  if (phase === 'halftime' && next.recordingMode === 'split') pauseTimer(next,now);
+  const active = phase === 'first' ? first : phase === 'second' ? second : null;
+  next.matchAnchor = active ? active.start : null;
+  next.matchElapsed = active || phase === 'ready' || phase === 'secondReady' ? 0 : phase === 'halftime' ? first.end-first.start : second.end-second.start;
+  if (phase === 'secondReady' && next.secondRecording == null) next.secondRecording = current;
+  refreshEventTimes(next); Object.assign(session,next);
+}
+export function addPastEvent(session, {tag, period, matchTime, before, after, note = ''}, now = Date.now()) {
+  migrateSession(session);
+  const range = session.periods[period];
+  if (!TAGS.some(t => t.id === tag) || !range || range.start == null) throw new Error('先に前半・後半の開始位置を記録・修正してください');
+  if (!Number.isFinite(matchTime) || matchTime < 0 || !Number.isFinite(before) || before < 0 || !Number.isFinite(after) || after < 0) throw new Error('試合時間とシーケンス幅を確認してください');
+  const time = range.start + matchTime;
+  if (time > elapsedSeconds(session,now) + 0.001 || (range.end != null && time > range.end) || (period === 'first' && session.periods.second.start != null && time >= session.periods.second.start)) throw new Error('その時間はまだ記録されていないか、そのハーフの終了後です');
+  const event = {id:crypto.randomUUID(),tag,time,period,matchTime,before,after,note:TAGS.find(t=>t.id===tag).note ? String(note) : ''};
+  session.events.push(event); return event;
 }
 export function formatTime(seconds) {
   const value = Math.max(0, Math.floor(seconds));
@@ -115,6 +208,8 @@ export function exportFilename(session) {
   return `${name}_${day}.xml`;
 }
 export function validSession(s) {
+  if (s?.periods && ['first','second'].some(p => !s.periods[p] || ['start','end'].some(k => s.periods[p][k] !== null && (!Number.isFinite(s.periods[p][k]) || s.periods[p][k] < 0)))) return false;
+  if (s?.secondRecording != null && (!Number.isFinite(s.secondRecording) || s.secondRecording < 0)) return false;
   if (s && ((s.recordingMode !== undefined && !['continuous', 'split'].includes(s.recordingMode)) || (s.phase !== undefined && !['ready', 'first', 'halftime', 'secondReady', 'second', 'finished'].includes(s.phase)) || (s.matchElapsed !== undefined && (!Number.isFinite(s.matchElapsed) || s.matchElapsed < 0)) || (s.matchAnchor != null && (!Number.isFinite(s.matchAnchor) || s.matchAnchor < 0)))) return false;
-  return s && typeof s.id === 'string' && typeof s.name === 'string' && Number.isFinite(s.createdAt) && Number.isFinite(s.elapsed) && s.elapsed >= 0 && (s.startedAt === null || Number.isFinite(s.startedAt)) && WINDOWS.some(w => w.id === s.window) && Array.isArray(s.events) && s.events.every(e => typeof e.id === 'string' && TAGS.some(t => t.id === e.tag) && Number.isFinite(e.time) && e.time >= 0 && Number.isFinite(e.before) && e.before >= 0 && Number.isFinite(e.after) && e.after >= 0 && typeof e.note === 'string');
+  return s && typeof s.id === 'string' && typeof s.name === 'string' && Number.isFinite(s.createdAt) && Number.isFinite(s.elapsed) && s.elapsed >= 0 && (s.startedAt === null || Number.isFinite(s.startedAt)) && ALL_WINDOWS.some(w => w.id === s.window) && Array.isArray(s.events) && s.events.every(e => typeof e.id === 'string' && TAGS.some(t => t.id === e.tag) && Number.isFinite(e.time) && e.time >= 0 && Number.isFinite(e.before) && e.before >= 0 && Number.isFinite(e.after) && e.after >= 0 && typeof e.note === 'string');
 }
