@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, addPastEvent, correctCameraTime, correctMatchTiming, formatPreciseTime, parseTime, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.4.0';
+import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, addPastEvent, correctCameraTime, cancelPeriodStart, nudgeMatchTime, restartRecording, restoreRecording, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.5.0';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';
@@ -20,7 +20,7 @@ let editTarget = null;
 let toastTimer;
 let wakeLock;
 let undoOperation = null;
-let cameraSnapshot = 0;
+let pendingClockAction = null;
 
 function save() {
   try {
@@ -79,6 +79,7 @@ function renderClock() {
   $('clock-hint').textContent = session.phase === 'halftime' && session.recordingMode === 'split' ? '後半の撮影再開に合わせて「後半録画開始」' : (running ? 'カメラの録画中は映像時計も進めます' : 'カメラの録画開始・停止に合わせて操作');
   $('tag-hint').textContent = running ? 'タップした瞬間を記録' : '開始してタグを選択';
   document.querySelectorAll('[data-tag]').forEach(button => {button.disabled = !running;});
+  renderClockTools();
 }
 function renderHistory() {
   $('total-count').textContent = session.events.length;
@@ -230,40 +231,57 @@ $('edit-form').addEventListener('submit', e => {
   if (noteTarget === event.id) $('quick-note-input').value = event.note;
   save(); renderHistory(); $('edit-dialog').close(); toast('保存しました');
 });
+function currentMatchPeriod() {
+  return ['first','halftime'].includes(session.phase) ? 'first' : ['second','finished'].includes(session.phase) ? 'second' : null;
+}
+function renderClockTools() {
+  $('adjust-video-time').textContent=formatTime(elapsedSeconds(session));
+  $('adjust-match-time').textContent=formatTime(matchSeconds(session));
+  const period=currentMatchPeriod();
+  $('adjust-match-label').textContent=period==='second'?'後半の試合時計':period==='first'?'前半の試合時計':'試合時計';
+  document.querySelectorAll('[data-clock="match"]').forEach(b=>{b.disabled=!period;});
+  const cancel=session.periods.second.start != null?'second':session.periods.first.start != null?'first':null;
+  $('cancel-start-button').disabled=!cancel;
+  $('cancel-start-button').textContent=cancel==='second'?'後半開始を取り消す':cancel==='first'?'前半開始を取り消す':'開始を取り消す';
+  $('cancel-start-button').dataset.period=cancel || '';
+  $('restore-recording-button').hidden=!session.restartBackup;
+  const secondOnly=session.recordingMode==='split' && ['secondReady','second','finished'].includes(session.phase);
+  $('adjust-video-hint').textContent=secondOnly?'後半のタグの映像位置も一緒に動きます':'タグの映像位置も一緒に動きます';
+}
 $('clock-settings-button').addEventListener('click', () => {
-  cameraSnapshot = elapsedSeconds(session);
-  $('camera-time-input').value = formatPreciseTime(cameraSnapshot);
-  $('camera-scope').value = 'all';
-  $('camera-second-option').disabled = session.periods.second.start == null && session.secondRecording == null;
-  $('timing-phase').value = session.phase;
-  for (const period of ['first','second']) for (const edge of ['start','end']) {
-    const value = session.periods[period][edge];
-    $(`timing-${period}-${edge}`).value = value == null ? '' : formatPreciseTime(value);
-  }
-  $('camera-error').textContent = ''; $('timing-error').textContent = '';
-  $('clock-dialog').showModal();
+  $('clock-error').textContent='';renderClockTools();$('clock-dialog').showModal();
 });
-$('camera-form').addEventListener('submit', e => {
-  e.preventDefault();
+$('clock-dialog').addEventListener('click', e => {
+  const button=e.target.closest('[data-clock]');if (!button || button.disabled) return;
   try {
-    const time = parseTime($('camera-time-input').value);
-    if (time == null) throw new Error('カメラ時間は「分:秒」で入力してください');
-    correctCameraTime(session,time-cameraSnapshot,$('camera-scope').value);
-    undoOperation=null;closeNote();save();render();$('clock-dialog').close();toast('カメラ時間と記録の位置を修正しました');
-  } catch(error) {$('camera-error').textContent=error.message;}
+    const delta=Number(button.dataset.delta);
+    if (button.dataset.clock==='video') {
+      const secondOnly=session.recordingMode==='split' && ['secondReady','second','finished'].includes(session.phase);
+      correctCameraTime(session,delta,secondOnly?'second':'all');
+    } else nudgeMatchTime(session,delta);
+    undoOperation=null;closeNote();save();render();$('clock-error').textContent='';
+  } catch(error) {$('clock-error').textContent=error.message;}
 });
-$('timing-form').addEventListener('submit', e => {
-  e.preventDefault();
+function confirmClockAction(action,title,hint,label) {
+  pendingClockAction=action;$('clock-confirm-title').textContent=title;$('clock-confirm-hint').textContent=hint;$('clock-confirm-button').textContent=label;
+  $('clock-confirm-dialog').showModal();
+}
+$('cancel-start-button').addEventListener('click', () => {
+  const period=$('cancel-start-button').dataset.period;if (!period) return;
+  const label=period==='first'?'前半':'後半';
+  confirmClockAction(()=>cancelPeriodStart(session,period),`${label}開始を取り消しますか？`,`映像時計とタグは残ります。キックオフで「${label}開始」を押し直してください。`,'開始を取り消す');
+});
+$('restart-recording-button').addEventListener('click', () => {
+  confirmClockAction(()=>restartRecording(session),'録画からやり直しますか？','映像・試合の時計を0にして録画開始に戻します。現在のタグは一覧から外れますが、「やり直しを取り消す」で戻せます。','やり直して録画開始');
+});
+$('restore-recording-button').addEventListener('click', () => {
+  confirmClockAction(()=>restoreRecording(session),'直前の記録に戻しますか？','やり直す前の時計とタグを復元します。やり直してから付けたタグは置き換わります。','直前の記録に戻す');
+});
+$('clock-confirm-button').addEventListener('click', () => {
   try {
-    const periods={first:{},second:{}};
-    for (const period of ['first','second']) for (const edge of ['start','end']) {
-      const value=$(`timing-${period}-${edge}`).value.trim(); const time=value ? parseTime(value) : null;
-      if (value && time == null) throw new Error('開始・終了位置は「分:秒」で入力してください');
-      periods[period][edge]=time;
-    }
-    correctMatchTiming(session,periods,$('timing-phase').value);
-    undoOperation=null;closeNote();save();render();syncWakeLock();$('clock-dialog').close();toast('試合時間を修正しました');
-  } catch(error) {$('timing-error').textContent=error.message;}
+    pendingClockAction?.();pendingClockAction=null;undoOperation=null;closeNote();save();render();syncWakeLock();
+    $('clock-confirm-dialog').close();$('clock-dialog').close();toast('時計を更新しました');
+  } catch(error) {$('clock-confirm-dialog').close();$('clock-error').textContent=error.message;}
 });
 function openPast(period = ['first','second'].includes(session.phase) ? session.phase : (session.periods.second.start != null ? 'second' : 'first'), seconds = null) {
   $('past-period').value=period;
@@ -277,7 +295,7 @@ function pastSeconds() {return Number($('past-minutes').value)*60 + Number($('pa
 function syncPastPreview() {
   const start=session.periods[$('past-period').value]?.start;
   const value=pastSeconds();
-  $('past-camera').textContent=start == null ? '前後半の開始位置を先に設定してください' : `カメラ時間 ${formatPreciseTime(start+value)}`;
+  $('past-camera').textContent=start == null ? '先に「前半開始」「後半開始」を押してください' : `カメラ時間 ${formatTime(start+value)}`;
   $('past-note-field').hidden=!TAGS.find(t=>t.id===$('past-tag').value)?.note;
 }
 for (const id of ['past-period','past-minutes','past-seconds','past-tag']) $(id).addEventListener('input',syncPastPreview);

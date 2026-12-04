@@ -152,10 +152,48 @@ export function correctMatchTiming(session, periods, phase, now = Date.now()) {
   if (phase === 'secondReady' && next.secondRecording == null) next.secondRecording = current;
   refreshEventTimes(next); Object.assign(session,next);
 }
+export function cancelPeriodStart(session, period) {
+  const next = structuredClone(session); migrateSession(next);
+  if (!['first','second'].includes(period) || next.periods[period].start == null) throw new Error('取り消せる開始がありません');
+  if (period === 'first' && next.periods.second.start != null) throw new Error('後半開始後は前半開始を取り消せません');
+  next.periods[period] = {start:null,end:null};
+  if (period === 'first') {next.periods.second={start:null,end:null}; next.secondRecording=null;}
+  next.phase = period === 'first' ? 'ready' : 'secondReady';
+  next.matchAnchor=null; next.matchElapsed=0;
+  refreshEventTimes(next); Object.assign(session,next);
+}
+export function nudgeMatchTime(session, delta, now = Date.now()) {
+  if (!Number.isFinite(delta)) throw new Error('調整する秒数を確認してください');
+  const next=structuredClone(session);migrateSession(next);
+  const period = ['first','halftime'].includes(next.phase) ? 'first' : ['second','finished'].includes(next.phase) ? 'second' : null;
+  if (!period || next.periods[period].start == null) throw new Error('先に前半開始・後半開始を押してください');
+  const range=next.periods[period];const start=range.start-delta;
+  if (start<0) throw new Error('試合時計を映像時計より先には進められません');
+  if (start > (range.end ?? elapsedSeconds(next,now))) throw new Error('試合時計を0秒より前には戻せません');
+  if (period==='second' && next.periods.first.end != null && start<next.periods.first.end) throw new Error('後半開始を前半終了より前には動かせません');
+  range.start=start;
+  if (['first','second'].includes(next.phase)) {next.matchAnchor=start;next.matchElapsed=0;}
+  else {next.matchAnchor=null;next.matchElapsed=range.end-start;}
+  refreshEventTimes(next);Object.assign(session,next);
+}
+export function restartRecording(session, now = Date.now()) {
+  const backup=structuredClone(session);delete backup.restartBackup;
+  const fresh=makeSession(session.name,session.createdAt);
+  fresh.id=session.id;fresh.window=session.window;fresh.recordingMode=session.recordingMode;
+  fresh.restartBackup=backup;startTimer(fresh,now);
+  for (const key of Object.keys(session)) delete session[key];
+  Object.assign(session,fresh);
+}
+export function restoreRecording(session) {
+  if (!validSession(session.restartBackup)) throw new Error('戻せる記録がありません');
+  const restored=structuredClone(session.restartBackup);migrateSession(restored);
+  for (const key of Object.keys(session)) delete session[key];
+  Object.assign(session,restored);
+}
 export function addPastEvent(session, {tag, period, matchTime, before, after, note = ''}, now = Date.now()) {
   migrateSession(session);
   const range = session.periods[period];
-  if (!TAGS.some(t => t.id === tag) || !range || range.start == null) throw new Error('先に前半・後半の開始位置を記録・修正してください');
+  if (!TAGS.some(t => t.id === tag) || !range || range.start == null) throw new Error('先に「前半開始」「後半開始」を押してください');
   if (!Number.isFinite(matchTime) || matchTime < 0 || !Number.isFinite(before) || before < 0 || !Number.isFinite(after) || after < 0) throw new Error('試合時間とシーケンス幅を確認してください');
   const time = range.start + matchTime;
   if (time > elapsedSeconds(session,now) + 0.001 || (range.end != null && time > range.end) || (period === 'first' && session.periods.second.start != null && time >= session.periods.second.start)) throw new Error('その時間はまだ記録されていないか、そのハーフの終了後です');
