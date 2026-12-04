@@ -56,3 +56,41 @@ test('旧記録の幅・映像時間を保存し、既知の試合時間から�
 test('ミリ秒を丸めた分秒の入力を正確に戻し、不正な秒数を受け付けない', () => {
  assert.equal(formatPreciseTime(59.9996),'01:00.000');assert.equal(parseTime('01:04.561'),64.561);assert.equal(parseTime('10:60'),null);assert.equal(parseTime('-1:00'),null);assert.equal(parseTime('abc'),null);
 });
+
+test('前半開始を取り消しても映像時計・タグ・XMLを変えず、開始を押し直せる', async () => {
+ const {cancelPeriodStart}=await import('../core.js');
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,10000);addEvent(s,'goal',20000);
+ const xml=toSportscodeXML(s);cancelPeriodStart(s,'first');
+ assert.equal(s.phase,'ready');assert.equal(s.periods.first.start,null);assert.equal(elapsedSeconds(s,30000),30);assert.equal(s.events.length,1);assert.equal(toSportscodeXML(s),xml);
+ advancePhase(s,30000);assert.equal(matchSeconds(s,35000),5);assert.equal(s.events[0].period,undefined);
+});
+test('後半開始だけを取り消すと前半の記録と結合後の映像位置を保持する', async () => {
+ const {cancelPeriodStart}=await import('../core.js');
+ const s=makeSession('',0);s.recordingMode='split';startTimer(s,0);advancePhase(s,5000);addEvent(s,'goal',65000);advancePhase(s,2705000);advancePhase(s,3600000);advancePhase(s,3610000);addEvent(s,'other',3670000);
+ const first=structuredClone(s.periods.first);const xml=toSportscodeXML(s);cancelPeriodStart(s,'second');
+ assert.equal(s.phase,'secondReady');assert.deepEqual(s.periods.first,first);assert.equal(s.secondRecording,2705);assert.equal(toSportscodeXML(s),xml);
+ advancePhase(s,3700000);assert.equal(matchSeconds(s,3705000),5);
+});
+test('試合時計を5秒進める・戻す操作はタグの試合時間だけを変え、XMLを保持する', async () => {
+ const {nudgeMatchTime}=await import('../core.js');
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,15000);addEvent(s,'good',75000);
+ const xml=toSportscodeXML(s);nudgeMatchTime(s,5,100000);assert.equal(matchSeconds(s,100000),90);assert.equal(s.events[0].matchTime,65);assert.equal(toSportscodeXML(s),xml);
+ nudgeMatchTime(s,-5,100000);assert.equal(matchSeconds(s,100000),85);assert.equal(s.events[0].matchTime,60);assert.equal(toSportscodeXML(s),xml);
+});
+test('録画からやり直しても試合名・撮影タイプ・IDを保持し、再読み込み後も直前の記録へ戻れる', async () => {
+ const {restartRecording,restoreRecording}=await import('../core.js');
+ let s=makeSession('vs筑波',0);s.recordingMode='split';s.window='5-60';startTimer(s,0);advancePhase(s,5000);addEvent(s,'other',65000).note='前の記録';pauseTimer(s,100000);
+ const id=s.id;const xml=toSportscodeXML(s);restartRecording(s,200000);
+ assert.equal(s.id,id);assert.equal(s.name,'vs筑波');assert.equal(s.recordingMode,'split');assert.equal(s.window,'5-60');assert.equal(s.phase,'ready');assert.equal(s.events.length,0);assert.equal(elapsedSeconds(s,205000),5);assert.equal(matchSeconds(s,205000),0);assert.ok(validSession(s));
+ s=JSON.parse(JSON.stringify(s));restoreRecording(s);assert.equal(toSportscodeXML(s),xml);assert.equal(s.events[0].note,'前の記録');assert.equal(elapsedSeconds(s,300000),100);assert.equal(s.restartBackup,undefined);
+});
+test('やり直しの退避記録を何度も入れ子にせず、直前の1回分だけ保持する', async () => {
+ const {restartRecording}=await import('../core.js');const s=makeSession('',0);startTimer(s,0);addEvent(s,'goal',10000);restartRecording(s,20000);addEvent(s,'other',30000);restartRecording(s,40000);
+ assert.equal(s.restartBackup.events.length,1);assert.equal(s.restartBackup.events[0].tag,'other');assert.equal(s.restartBackup.restartBackup,undefined);
+});
+test('不正な5秒調整や存在しない開始の取り消しは記録を変更しない', async () => {
+ const {nudgeMatchTime,cancelPeriodStart,restoreRecording}=await import('../core.js');
+ const s=makeSession('',0);startTimer(s,0);advancePhase(s,0);const original=JSON.stringify(s);
+ assert.throws(()=>nudgeMatchTime(s,5,1000));assert.equal(JSON.stringify(s),original);assert.throws(()=>nudgeMatchTime(s,-5,1000));assert.equal(JSON.stringify(s),original);
+ assert.throws(()=>cancelPeriodStart(s,'second'));assert.equal(JSON.stringify(s),original);assert.throws(()=>restoreRecording(s));assert.equal(JSON.stringify(s),original);
+});
