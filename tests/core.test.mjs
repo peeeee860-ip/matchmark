@@ -5,7 +5,7 @@ import {makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds,
 test('24分のGoalはタップ時点を記録し、後のメモ操作に影響されない', () => {
  const s=makeSession('試合',1000); startTimer(s,1000);
  const e=addEvent(s,'goal',1441000); assert.equal(e.time,1440);
- assert.match(toSportscodeXML(s),/<start>1435.000<\/start>\n<end>1450.000<\/end>/);
+ assert.match(toSportscodeXML(s),/<start>1380.000<\/start>\n<end>1445.000<\/end>/);
  assert.equal(formatTime(e.time),'24:00');
 });
 test('バックグラウンドと再読み込みを挟んでも実時間で進み、一時停止中は止まる', () => {
@@ -78,7 +78,7 @@ test('タイプ1はハーフタイムを含む映像時間でXMLを出力し、�
  advancePhase(s,3605000);assert.equal(s.phase,'second');
  const e=addEvent(s,'goal',3665000);
  assert.equal(e.matchTime,60);assert.equal(e.time,3665);assert.equal(e.period,'second');
- assert.match(toSportscodeXML(s),/<start>3660.000<\/start>/);
+ assert.match(toSportscodeXML(s),/<start>3605.000<\/start>/);
  assert.ok(validSession(s));
 });
 test('タイプ2は録画停止中の時間を除き、後半録画開始からキックオフまでを残す', () => {
@@ -91,7 +91,7 @@ test('タイプ2は録画停止中の時間を除き、後半録画開始から�
  advancePhase(s,3610000);
  const e=addEvent(s,'conceded',3670000);
  assert.equal(e.matchTime,60);assert.equal(e.time,2775);
- assert.match(toSportscodeXML(s),/<start>2770.000<\/start>/);
+ assert.match(toSportscodeXML(s),/<start>2715.000<\/start>/);
  advancePhase(s,6300000);assert.equal(s.phase,'finished');
  const stopped=matchSeconds(s,6300000);assert.equal(matchSeconds(s,6400000),stopped);
  assert.equal(advancePhase(s,6400000),false);
