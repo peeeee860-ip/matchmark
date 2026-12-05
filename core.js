@@ -5,14 +5,15 @@ export const TAGS = [
   {id: 'bad', name: '悪い', label: '悪い', color: '#bdc0f4', rgb: [48573, 49344, 62708], note: true},
   {id: 'other', name: 'その他', label: 'その他', color: '#dce2e6', rgb: [56540, 58082, 59110], note: true}
 ];
-export const WINDOWS = [5, 10, 20, 30, 60].map(after => ({id: `5-${after}`, name: `5秒前 〜 ${after === 60 ? '1分' : after + '秒'}後`, before: 5, after}));
+export const WINDOWS = [5, 10, 20, 30, 60].map(before => ({id: `${before}-5`, name: `${before === 60 ? '1分' : before + '秒'}前 〜 5秒後`, before, after: 5}));
 const LEGACY_WINDOWS = [
+  ...[10,20,30,60].map(after => ({id:`5-${after}`,before:5,after})),
   {id:'point', before:0, after:0}, {id:'10-5',before:10,after:5}, {id:'10-10',before:10,after:10},
   {id:'20-10',before:20,after:10}, {id:'30-10',before:30,after:10}, {id:'30-30',before:30,after:30}
 ];
 const ALL_WINDOWS = [...WINDOWS, ...LEGACY_WINDOWS];
 export function makeSession(name = '', now = Date.now()) {
-  return {id: crypto.randomUUID(), name, createdAt: now, elapsed: 0, startedAt: null, window: '5-10', events: [], recordingMode: 'continuous', phase: 'ready', matchElapsed: 0, matchAnchor: null, periods: {first: {start:null,end:null}, second: {start:null,end:null}}, secondRecording: null};
+  return {id: crypto.randomUUID(), name, createdAt: now, elapsed: 0, startedAt: null, window: '60-5', events: [], recordingMode: 'continuous', phase: 'ready', matchElapsed: 0, matchAnchor: null, periods: {first: {start:null,end:null}, second: {start:null,end:null}}, secondRecording: null};
 }
 export function migrateSession(session) {
   session.recordingMode ??= 'continuous';
@@ -30,7 +31,8 @@ export function migrateSession(session) {
     if (ended && session.periods[ended].start != null) session.periods[ended].end = session.periods[ended].start + session.matchElapsed;
   }
   session.secondRecording ??= null;
-  if (!WINDOWS.some(w => w.id === session.window)) session.window = '5-10';
+  if (/^5-(10|20|30|60)$/.test(session.window)) session.window = `${session.window.split('-')[1]}-5`;
+  if (!WINDOWS.some(w => w.id === session.window)) session.window = '60-5';
   return session;
 }
 export function matchSeconds(session, now = Date.now()) {

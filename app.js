@@ -1,4 +1,4 @@
-import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, addPastEvent, correctCameraTime, cancelPeriodStart, nudgeMatchTime, restartRecording, restoreRecording, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.5.0';
+import {TAGS, WINDOWS, makeSession, migrateSession, matchSeconds, advancePhase, elapsedSeconds, startTimer, pauseTimer, addEvent, addPastEvent, correctCameraTime, cancelPeriodStart, nudgeMatchTime, restartRecording, restoreRecording, formatTime, chronologicalEvents, recordRows, toSportscodeXML, exportFilename, validSession} from './core.js?v=1.5.1';
 
 const $ = id => document.getElementById(id);
 const STORAGE_KEY = 'matchmark.v1';

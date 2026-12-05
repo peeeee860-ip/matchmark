@@ -5,8 +5,8 @@
 <meta name="theme-color" content="#080809"><meta name="description" content="試合の一瞬を、レビューの起点に。タップで場面を残し、Sportscode XMLを書き出すライブタグツール。">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="MatchMark">
 <title>MatchMark — Live match tagging</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css?v=1.5.0">
-<script type="module" src="app.js?v=1.5.0"></script>
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="styles.css?v=1.5.1">
+<script type="module" src="app.js?v=1.5.1"></script>
 </head>
 <body>
 <header class="topbar"><a class="brand" href="./" aria-label="MatchMark ホーム"><img src="icon.svg" width="34" height="34" alt=""><span>MatchMark<span class="brand-period">.</span></span></a><div class="header-actions"><span class="device-label">LIVE TAGGING</span><button class="icon-button" id="help-button" aria-label="使い方">?</button></div></header>
@@ -22,7 +22,7 @@
 <div class="clock-bottom"><p id="clock-hint">カメラの録画開始に合わせてスタート</p><button id="timer-button" class="timer-button"><span id="timer-icon">▶</span><span id="timer-label">録画開始</span></button></div>
 
 </section>
-<div class="tag-heading"><div><h1>タグを記録</h1><p id="tag-hint">開始してタグを選択</p></div><button id="window-button" class="window-button" aria-label="シーケンス幅を選ぶ"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 5v14M20 5v14M4 12h16M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg><span id="window-summary">前5秒 / 後10秒</span></button></div>
+<div class="tag-heading"><div><h1>タグを記録</h1><p id="tag-hint">開始してタグを選択</p></div><button id="window-button" class="window-button" aria-label="シーケンス幅を選ぶ"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 5v14M20 5v14M4 12h16M9 9l-3 3 3 3m6-6 3 3-3 3"/></svg><span id="window-summary">前60秒 / 後5秒</span></button></div>
 <div class="tag-grid" id="tag-grid">
 <button class="tag tag-goal" data-tag="goal" disabled><span class="tag-symbol" aria-hidden="true">◎</span><span class="tag-text">Goal<small>ゴール</small></span><span class="tag-count" id="count-goal">0</span></button>
 <button class="tag tag-conceded" data-tag="conceded" disabled><span class="tag-symbol" aria-hidden="true">⊖</span><span class="tag-text">Conceded<small>失点</small></span><span class="tag-count" id="count-conceded">0</span></button>
@@ -41,7 +41,7 @@
 <div class="export-area"><div class="export-description"><strong>Sportscode XML</strong><p></p></div><button id="export-button" class="export-button" disabled><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>XMLを書き出す<span>.xml</span></button><button id="record-sheet-button" class="record-sheet-button" disabled>記録を見る・PDF保存</button><p class="local-note">記録はこの端末に保存されます</p></div>
 </aside>
 </main>
-<footer class="page-footer"><span>MatchMark <span class="footer-version">v1.5.0</span></span><button id="new-match-button" class="text-button">＋ 新しい試合</button></footer>
+<footer class="page-footer"><span>MatchMark <span class="footer-version">v1.5.1</span></span><button id="new-match-button" class="text-button">＋ 新しい試合</button></footer>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="settings-dialog"><form id="settings-form"><div class="dialog-heading"><div><p class="eyebrow">MATCH SETUP</p><h2>試合の設定</h2></div><button type="button" class="icon-button" data-close aria-label="閉じる">×</button></div><label class="field">試合名 <span>任意</span><input id="name-input" maxlength="100" placeholder="例：vs ○○高校 / 練習試合"></label><label class="field">シーケンス幅<select id="window-select"></select></label><p class="field-help">タップの何秒前から何秒後までを残すか選べます。変更後に記録する場面に適用されます。</p><button class="primary-button" type="submit">設定を保存</button></form></dialog>
 <dialog id="edit-dialog"><form id="edit-form"><div class="dialog-heading"><div><p class="eyebrow">EDIT MOMENT</p><h2 id="edit-title">場面を編集</h2></div><button type="button" class="icon-button" data-close aria-label="閉じる">×</button></div><p class="edit-time" id="edit-time"></p><label class="field" id="edit-note-field">メモ <span>任意</span><textarea id="edit-note" maxlength="500" rows="3" placeholder="この場面の特徴を入力"></textarea></label><label class="field">シーケンス幅<select id="edit-window"></select></label><div class="dialog-buttons"><button type="button" id="delete-event" class="danger-button">この記録を削除</button><button class="primary-button" type="submit">保存</button></div></form></dialog>
